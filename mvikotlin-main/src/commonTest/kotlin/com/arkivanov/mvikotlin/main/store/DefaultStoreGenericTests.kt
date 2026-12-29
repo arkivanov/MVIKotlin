@@ -59,6 +59,30 @@ class DefaultStoreGenericTests : StoreGenericTests(
     }
 
     @Test
+    fun delivers_queued_completion_when_disposal_throws_in_state_observer() {
+        val failure = IllegalStateException("bootstrapper")
+        val bootstrapper = object : Bootstrapper<String> by TestBootstrapper() {
+            override fun dispose() = throw failure
+        }
+        val store =
+            DefaultStoreFactory().create(
+                initialState = "initial",
+                bootstrapper = bootstrapper,
+                executorFactory = { TestExecutor() },
+                reducer = reducer { it }
+            )
+        val completed = mutableListOf<String>()
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            store.states(observer(onNext = { store.dispose() }, onComplete = { completed += "first" }))
+        }
+        store.states(observer(onComplete = { completed += "late" }))
+
+        assertSame(failure, thrown)
+        assertEquals(listOf("first", "late"), completed)
+    }
+
+    @Test
     fun completes_state_and_labels_when_component_disposal_fails() {
         val failure = IllegalStateException("bootstrapper")
         val calls = mutableListOf<String>()

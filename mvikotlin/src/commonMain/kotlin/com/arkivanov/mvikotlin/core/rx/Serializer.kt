@@ -26,18 +26,25 @@ internal class Serializer<in T>(
     }
 
     private fun drain() {
+        var failure: Throwable? = null
         while (true) {
             val value =
                 lock.synchronized {
                     if (queue.isEmpty()) {
                         isDraining = false
+                        failure?.let { throw it }
                         return
                     }
 
                     queue.removeFirst()
                 }
 
-            onValue(value)
+            // A callback can queue completion before throwing.
+            try {
+                onValue(value)
+            } catch (e: Throwable) {
+                failure = failure?.apply { addSuppressed(e) } ?: e
+            }
         }
     }
 }
