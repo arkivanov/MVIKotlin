@@ -38,8 +38,11 @@ internal open class BaseSubject<T> : Subject<T> {
     private fun onSubscribeEvent(observer: Observer<T>, disposable: Disposable) {
         val currentObservers = observers
         if (currentObservers == null) {
-            observer.onComplete()
-            disposable.dispose()
+            try {
+                observer.onComplete()
+            } finally {
+                disposable.dispose()
+            }
         } else {
             currentObservers[disposable] = observer
             onAfterSubscribe(observer)
@@ -50,9 +53,10 @@ internal open class BaseSubject<T> : Subject<T> {
     }
 
     private fun onNextEvent(value: T) {
+        val currentObservers = observers ?: return
         onBeforeNext(value)
 
-        observers?.values?.forEach {
+        currentObservers.values.forEach {
             it.onNext(value)
         }
     }
@@ -61,12 +65,21 @@ internal open class BaseSubject<T> : Subject<T> {
     }
 
     private fun onCompleteEvent() {
-        observers?.forEach { (disposable, observer) ->
-            observer.onComplete()
-            disposable.dispose()
+        val currentObservers = observers ?: return
+        observers = null
+
+        var failure: Throwable? = null
+        currentObservers.forEach { (disposable, observer) ->
+            try {
+                observer.onComplete()
+            } catch (e: Throwable) {
+                failure = failure?.apply { addSuppressed(e) } ?: e
+            } finally {
+                disposable.dispose()
+            }
         }
 
-        observers = null
+        failure?.let { throw it }
     }
 
     private fun onDisposeEvent(disposable: Disposable) {

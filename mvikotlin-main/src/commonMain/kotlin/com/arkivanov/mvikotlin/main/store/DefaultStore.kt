@@ -10,6 +10,7 @@ import com.arkivanov.mvikotlin.core.store.Executor
 import com.arkivanov.mvikotlin.core.store.Reducer
 import com.arkivanov.mvikotlin.core.store.Store
 import com.arkivanov.mvikotlin.core.utils.assertOnMainThread
+import kotlin.concurrent.Volatile
 
 internal class DefaultStore<in Intent : Any, in Action : Any, in Message : Any, out State : Any, Label : Any>(
     initialState: State,
@@ -22,9 +23,12 @@ internal class DefaultStore<in Intent : Any, in Action : Any, in Message : Any, 
     private val actionSubject = PublishSubject<Action>()
     private val stateSubject = BehaviorSubject(initialState)
     override val state: State get() = stateSubject.value
-    override val isDisposed: Boolean get() = !stateSubject.isActive
     private val labelSubject = PublishSubject<Label>()
     private var isInitialized = false
+
+    @Volatile
+    override var isDisposed: Boolean = false
+        private set
 
     override fun init() {
         assertOnMainThread()
@@ -104,11 +108,26 @@ internal class DefaultStore<in Intent : Any, in Action : Any, in Message : Any, 
         assertOnMainThread()
 
         doIfNotDisposed {
-            bootstrapper?.dispose()
-            executor.dispose()
-            intentSubject.onComplete()
-            stateSubject.onComplete()
-            labelSubject.onComplete()
+            // Subject completion is queued if dispose is called from a state observer.
+            isDisposed = true
+            var failure: Throwable? = null
+
+            fun attempt(block: () -> Unit) {
+                try {
+                    block()
+                } catch (e: Throwable) {
+                    failure = failure?.apply { addSuppressed(e) } ?: e
+                }
+            }
+
+            attempt { bootstrapper?.dispose() }
+            attempt { executor.dispose() }
+            attempt { intentSubject.onComplete() }
+            attempt { actionSubject.onComplete() }
+            attempt { stateSubject.onComplete() }
+            attempt { labelSubject.onComplete() }
+
+            failure?.let { throw it }
         }
     }
 

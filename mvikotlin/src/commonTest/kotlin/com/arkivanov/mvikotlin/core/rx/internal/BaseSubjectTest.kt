@@ -6,7 +6,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BaseSubjectTest {
@@ -37,6 +39,35 @@ class BaseSubjectTest {
 
         assertEquals(listOf(0, null, 1, null), values1)
         assertEquals(listOf(1, null), values2)
+    }
+
+    @Test
+    fun WHEN_completion_queues_value_and_throws_THEN_all_observers_still_complete() {
+        val failure = IllegalStateException("completion")
+        val values = ArrayList<Int?>()
+        val completed = ArrayList<String>()
+        val first =
+            subject.subscribe(
+                observer(
+                    onNext = { values += it },
+                    onComplete = {
+                        completed += "first"
+                        subject.onNext(1)
+                        throw failure
+                    }
+                )
+            )
+        val second = subject.subscribe(observer(onNext = { values += it }, onComplete = { completed += "second" }))
+
+        assertSame(failure, assertFailsWith<IllegalStateException> { subject.onComplete() })
+        val late = subject.subscribe(observer(onComplete = { completed += "late" }))
+
+        assertFalse(subject.isActive)
+        assertTrue(first.isDisposed)
+        assertTrue(second.isDisposed)
+        assertTrue(late.isDisposed)
+        assertTrue(values.isEmpty())
+        assertEquals(listOf("first", "second", "late"), completed)
     }
 
     @Test
