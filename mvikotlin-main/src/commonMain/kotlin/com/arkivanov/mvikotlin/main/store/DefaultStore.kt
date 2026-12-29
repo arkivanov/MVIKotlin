@@ -110,11 +110,24 @@ internal class DefaultStore<in Intent : Any, in Action : Any, in Message : Any, 
         doIfNotDisposed {
             // Subject completion is queued if dispose is called from a state observer.
             isDisposed = true
-            bootstrapper?.dispose()
-            executor.dispose()
-            intentSubject.onComplete()
-            stateSubject.onComplete()
-            labelSubject.onComplete()
+            var failure: Throwable? = null
+
+            fun attempt(block: () -> Unit) {
+                try {
+                    block()
+                } catch (e: Throwable) {
+                    failure = failure?.apply { addSuppressed(e) } ?: e
+                }
+            }
+
+            attempt { bootstrapper?.dispose() }
+            attempt { executor.dispose() }
+            attempt { intentSubject.onComplete() }
+            attempt { actionSubject.onComplete() }
+            attempt { stateSubject.onComplete() }
+            attempt { labelSubject.onComplete() }
+
+            failure?.let { throw it }
         }
     }
 

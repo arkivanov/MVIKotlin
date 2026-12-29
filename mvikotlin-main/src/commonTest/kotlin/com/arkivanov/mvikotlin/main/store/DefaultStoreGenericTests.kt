@@ -1,7 +1,10 @@
 package com.arkivanov.mvikotlin.main.store
 
 import com.arkivanov.mvikotlin.core.rx.observer
+import com.arkivanov.mvikotlin.core.store.Bootstrapper
+import com.arkivanov.mvikotlin.core.store.Executor
 import com.arkivanov.mvikotlin.core.test.internal.StoreGenericTests
+import com.arkivanov.mvikotlin.core.test.internal.TestBootstrapper
 import com.arkivanov.mvikotlin.core.test.internal.TestExecutor
 import com.arkivanov.mvikotlin.core.test.internal.reducer
 import com.arkivanov.mvikotlin.core.utils.isAssertOnMainThreadEnabled
@@ -9,6 +12,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DefaultStoreGenericTests : StoreGenericTests(
@@ -51,5 +56,38 @@ class DefaultStoreGenericTests : StoreGenericTests(
 
         assertEquals("initial", store.state)
         assertTrue(disposed)
+    }
+
+    @Test
+    fun completes_state_and_labels_when_component_disposal_fails() {
+        val failure = IllegalStateException("bootstrapper")
+        val calls = mutableListOf<String>()
+        val bootstrapper = object : Bootstrapper<String> by TestBootstrapper() {
+            override fun dispose() {
+                calls += "bootstrapper"
+                throw failure
+            }
+        }
+        val executor = object : Executor<String, String, String, String, String> by TestExecutor() {
+            override fun dispose() {
+                calls += "executor"
+                error("executor")
+            }
+        }
+        val store =
+            DefaultStoreFactory().create(
+                initialState = "initial",
+                bootstrapper = bootstrapper,
+                executorFactory = { executor },
+                reducer = reducer { it }
+            )
+        store.states(observer(onComplete = { calls += "states" }))
+        store.labels(observer(onComplete = { calls += "labels" }))
+
+        assertSame(failure, assertFailsWith<IllegalStateException> { store.dispose() })
+        store.dispose()
+
+        assertTrue(store.isDisposed)
+        assertEquals(listOf("bootstrapper", "executor", "states", "labels"), calls)
     }
 }
